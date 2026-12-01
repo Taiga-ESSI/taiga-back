@@ -562,6 +562,34 @@ def test_fetch_ld_payload_categories_api_failure_degrades_gracefully():
     assert len(payload["metrics"]) == 1
 
 
+def test_fetch_ld_payload_accepts_categories_grouped_by_name():
+    """El LD puede devolver las categorías agrupadas por nombre (dict); no se deben descartar."""
+    ld_metrics = [
+        {"id": "tasks", "name": "Tasks", "value": "0.5", "scope": "team", "qualityFactors": []}
+    ]
+    ld_categories = {
+        "Default": [
+            {"name": "Default", "color": "#ff0000", "upperThreshold": 0.33},
+            {"name": "Default", "color": "#00ff00", "upperThreshold": 1.0},
+        ]
+    }
+    ld_catalog = [{"externalId": "tasks", "categoryName": "Default"}]
+
+    def respond(url, **kwargs):
+        if url.endswith("/api/metrics/categories"):
+            return _make_ld_resp(ld_categories)
+        if url.endswith("/api/metrics"):
+            return _make_ld_resp(ld_catalog)
+        return _make_ld_resp(ld_metrics)
+
+    with mock.patch("taiga.academics.services.requests.get", side_effect=respond):
+        payload, _ = _fetch_ld_payload("EXT123")
+
+    assert len(payload["metrics_categories"]) == 2
+    assert all(c["name"] == "Default" for c in payload["metrics_categories"])
+    assert payload["metrics"][0]["categoryName"] == "Default"
+
+
 # ---------------------------------------------------------------------------
 # Bloque A.4 — get_subject_metrics
 # ---------------------------------------------------------------------------

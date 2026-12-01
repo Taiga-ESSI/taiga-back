@@ -213,6 +213,29 @@ def _ld_extract_person_name(metric_name: str) -> str:
     return metric_name
 
 
+def _normalize_ld_categories(data) -> List[Dict]:
+    """
+    /api/metrics/categories may return either a flat list of categories or a
+    dict grouping them by category name ({"Default": [{...}, ...], ...}).
+    The student metrics view accepts both shapes; flatten to a list here so the
+    instructor dashboard receives the same information.
+    """
+    if isinstance(data, list):
+        return [entry for entry in data if isinstance(entry, dict)]
+    if isinstance(data, dict):
+        flattened: List[Dict] = []
+        for group_name, value in data.items():
+            items = value if isinstance(value, list) else [value]
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                if not (entry.get("name") or entry.get("category") or entry.get("displayName")):
+                    entry = {**entry, "name": group_name}
+                flattened.append(entry)
+        return flattened
+    return []
+
+
 def _fetch_ld_payload(external_project_id: str) -> Tuple[Dict, str]:
     """
     Fetch current metrics from Learning Dashboard for the given project externalId.
@@ -253,9 +276,9 @@ def _fetch_ld_payload(external_project_id: str) -> Tuple[Dict, str]:
             timeout=timeout,
         )
         cat_resp.raise_for_status()
-        _cat_data = cat_resp.json()
-        metrics_categories = _cat_data if isinstance(_cat_data, list) else []
-    except Exception:
+        metrics_categories = _normalize_ld_categories(cat_resp.json())
+    except Exception as exc:
+        logger.warning("LD metric categories fetch failed for %s: %s", external_project_id, exc)
         metrics_categories = []
 
     # Fetch the metrics catalog to get categoryName per metric (same as the student metrics view).
