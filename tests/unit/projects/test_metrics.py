@@ -1,6 +1,9 @@
 
+from datetime import timedelta
+
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 from taiga.projects.models import Project
 from unittest.mock import patch
 from django.conf import settings
@@ -35,6 +38,10 @@ def project():
 
 @pytest.fixture
 def metrics_data(project):
+    # Relative dates: historical metrics only look back a limited number of days
+    seven_days_ago = timezone.now() - timedelta(days=7)
+    six_days_ago = timezone.now() - timedelta(days=6)
+
     # Setup users
     user1 = f.UserFactory.create(username="student1")
     user2 = f.UserFactory.create(username="student2")
@@ -53,7 +60,7 @@ def metrics_data(project):
     # US1: Closed, assigned to user1. RECENT DATE for historical.
     us1 = f.UserStoryFactory.create(project=project, milestone=sprint, is_closed=True, 
                                     status=us_status_closed,
-                                    assigned_to=user1, finish_date="2025-12-15")
+                                    assigned_to=user1, finish_date=seven_days_ago)
     us1.is_closed = True
     us1.save()
 
@@ -64,7 +71,7 @@ def metrics_data(project):
     # US3: Closed, unassigned. RECENT DATE.
     us3 = f.UserStoryFactory.create(project=project, milestone=sprint, is_closed=True, 
                                     status=us_status_closed,
-                                    finish_date="2025-12-16")
+                                    finish_date=six_days_ago)
     us3.is_closed = True
     us3.save()
     
@@ -74,13 +81,13 @@ def metrics_data(project):
     
     # Task 1: Closed, assigned to user1. RECENT DATE.
     f.TaskFactory.create(project=project, milestone=sprint, user_story=us1, status=status_closed, 
-                         assigned_to=user1, finished_date="2025-12-15")
+                         assigned_to=user1, finished_date=seven_days_ago)
     # Task 2: Open, assigned to user1
     f.TaskFactory.create(project=project, milestone=sprint, user_story=us1, status=status_open, 
                          assigned_to=user1)
     # Task 3: Closed, assigned to user2. RECENT DATE.
     f.TaskFactory.create(project=project, milestone=sprint, user_story=us2, status=status_closed, 
-                         assigned_to=user2, finished_date="2025-12-16")
+                         assigned_to=user2, finished_date=six_days_ago)
     # Task 4: Blocked, Open, assigned to user2
     f.TaskFactory.create(project=project, milestone=sprint, user_story=us2, status=status_open, 
                          assigned_to=user2, is_blocked=True)
@@ -91,7 +98,7 @@ def metrics_data(project):
     
     # Issue 1: Closed, assigned to user1. RECENT DATE.
     f.IssueFactory.create(project=project, milestone=sprint, status=issue_status_closed, 
-                          assigned_to=user1, finished_date="2025-12-15")
+                          assigned_to=user1, finished_date=seven_days_ago)
     # Issue 2: Open, assigned to user2
     f.IssueFactory.create(project=project, milestone=sprint, status=issue_status_open, 
                           assigned_to=user2)
@@ -115,8 +122,8 @@ def test_internal_metrics_calculator_structure(metrics_data):
     assert "hours" in payload
     
     # Check if we have task completion metric
-    # ID is metric_id + "_" + project_slug
-    metric_id = f"task_completion_{metrics_data.slug}"
+    # Project metric IDs are stable: they do not include the project slug
+    metric_id = "task_completion"
     task_metrics = [m for m in payload["metrics"] if m["id"] == metric_id]
     assert len(task_metrics) == 1, f"Missing {metric_id} in {[m['id'] for m in payload['metrics']]}"
     # 2 closed / 4 total tasks (created in fixture)

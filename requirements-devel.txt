@@ -46,8 +46,9 @@ packaging==23.0
     #   pytest
 pluggy==1.0.0
     # via pytest
-pyasn1==0.4.8
+pyasn1==0.5.1
     # via
+    #   -c requirements.txt
     #   python-jose
     #   rsa
 pytest==7.2.1
