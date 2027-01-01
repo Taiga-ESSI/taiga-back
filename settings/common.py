@@ -86,6 +86,7 @@ except (TypeError, ValueError):
 LD_TAIGA_BACKEND_URL = os.environ.get(
     "LD_TAIGA_BACKEND_URL", "https://gessi-dashboard.essi.upc.edu"
 ).rstrip("/")
+LD_API_KEY = os.environ.get("LD_API_KEY", "")
 try:
     LD_TAIGA_TIMEOUT = int(os.environ.get("LD_TAIGA_TIMEOUT", "15"))
 except (TypeError, ValueError):
@@ -98,7 +99,7 @@ GOOGLE_AUTH_ALLOWED_DOMAINS = [domain.lower() for domain in env_to_list(
 )]
 GOOGLE_AUTH_CLIENT_IDS = env_to_list(
     "GOOGLE_AUTH_CLIENT_IDS",
-    ["286907234950-enq7c1j4085fbj662otfptqqo24hk93u.apps.googleusercontent.com"],
+    ["1037740687162-ulst439rk7bjm7qhf69sujsg1t9bjsdt.apps.googleusercontent.com"],
 )
 GOOGLE_AUTH_AUTO_CREATE_USERS = env_to_bool("GOOGLE_AUTH_AUTO_CREATE", default=True)
 _google_auth_enabled_flag = env_to_bool("GOOGLE_AUTH_ENABLED", default=bool(GOOGLE_AUTH_CLIENT_IDS))
@@ -518,10 +519,13 @@ LOGGING = {
 
 AUTH_USER_MODEL = "users.User"
 
+# Browser sessions only. The SPA renews the access token on 401 and rotates
+# the refresh token while the user keeps coming back. A service in another
+# project must use an Application token (no expiry) instead of these JWTs.
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(hours=24),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=8),
-    'CANCEL_TOKEN_LIFETIME': timedelta(days=100),
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=3),
+    'CANCEL_TOKEN_LIFETIME': timedelta(days=365),
 }
 
 FLUSH_REFRESHED_TOKENS_PERIODICITY = 3 * 24 * 3600 # seconds

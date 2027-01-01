@@ -80,3 +80,41 @@ def accept_invitation_by_existing_user(token:str, user_id:int):
     except IntegrityError:
         raise exc.IntegrityError(_("This user is already a member of the project."))
     return user
+
+
+def accept_pending_invitations_for_user(user):
+    """Link all pending project invitations matching ``user.email`` to ``user``.
+
+    Returns the list of accepted Membership instances.
+    """
+    if not user or not user.email:
+        return []
+
+    membership_model = apps.get_model("projects", "Membership")
+    pending_invitations = list(
+        membership_model.objects.filter(
+            user__isnull=True,
+            email__iexact=user.email,
+        ).order_by("created_at", "id")
+    )
+
+    accepted = []
+    for membership in pending_invitations:
+        if membership_model.objects.filter(
+            project_id=membership.project_id,
+            user=user,
+        ).exists():
+            membership.delete()
+            continue
+
+        try:
+            with tx.atomic():
+                membership.user = user
+                membership.save(update_fields=["user"])
+        except IntegrityError:
+            membership.delete()
+            continue
+
+        accepted.append(membership)
+
+    return accepted

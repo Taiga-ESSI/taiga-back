@@ -10,6 +10,7 @@ from datetime import timezone as dt_timezone
 from unittest import mock
 
 import pytest
+from django.test import override_settings
 
 from taiga.academics.services import (
     _aggregate_metrics,
@@ -445,6 +446,17 @@ def _make_ld_resp(data):
     return r
 
 
+@override_settings(LD_API_KEY="")
+def test_fetch_ld_payload_missing_api_key_returns_empty():
+    with mock.patch("taiga.academics.services.requests.get") as mock_get:
+        payload, computed_at = _fetch_ld_payload("EXT123")
+
+    mock_get.assert_not_called()
+    assert payload["metrics"] == []
+    assert payload["is_new_project"] is True
+    assert isinstance(computed_at, str)
+
+
 def test_fetch_ld_payload_network_error_returns_empty():
     with mock.patch(
         "taiga.academics.services.requests.get", side_effect=ConnectionError("timeout")
@@ -485,9 +497,11 @@ def test_fetch_ld_payload_success_with_team_metric():
         _make_ld_resp(ld_metrics),
         _make_ld_resp([]),
         _make_ld_resp([]),
-    ]):
+    ]) as mock_get:
         payload, computed_at = _fetch_ld_payload("EXT123")
 
+    for call in mock_get.call_args_list:
+        assert call.kwargs["headers"] == {"X-LD-API-Key": "test-ld-api-key"}
     assert len(payload["metrics"]) == 1
     assert payload["metrics"][0]["id"] == "commits"
     assert payload["metrics"][0]["classification"] == "project"
@@ -546,6 +560,34 @@ def test_fetch_ld_payload_categories_api_failure_degrades_gracefully():
 
     assert payload["metrics_categories"] == []
     assert len(payload["metrics"]) == 1
+
+
+def test_fetch_ld_payload_accepts_categories_grouped_by_name():
+    """El LD puede devolver las categorías agrupadas por nombre (dict); no se deben descartar."""
+    ld_metrics = [
+        {"id": "tasks", "name": "Tasks", "value": "0.5", "scope": "team", "qualityFactors": []}
+    ]
+    ld_categories = {
+        "Default": [
+            {"name": "Default", "color": "#ff0000", "upperThreshold": 0.33},
+            {"name": "Default", "color": "#00ff00", "upperThreshold": 1.0},
+        ]
+    }
+    ld_catalog = [{"externalId": "tasks", "categoryName": "Default"}]
+
+    def respond(url, **kwargs):
+        if url.endswith("/api/metrics/categories"):
+            return _make_ld_resp(ld_categories)
+        if url.endswith("/api/metrics"):
+            return _make_ld_resp(ld_catalog)
+        return _make_ld_resp(ld_metrics)
+
+    with mock.patch("taiga.academics.services.requests.get", side_effect=respond):
+        payload, _ = _fetch_ld_payload("EXT123")
+
+    assert len(payload["metrics_categories"]) == 2
+    assert all(c["name"] == "Default" for c in payload["metrics_categories"])
+    assert payload["metrics"][0]["categoryName"] == "Default"
 
 
 # ---------------------------------------------------------------------------

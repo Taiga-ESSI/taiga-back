@@ -18,6 +18,15 @@ from .models import CourseEdition, Subject
 
 logger = logging.getLogger(__name__)
 
+LD_API_KEY_HEADER = "X-LD-API-Key"
+
+
+def _ld_request_headers() -> Dict[str, str]:
+    api_key = getattr(settings, "LD_API_KEY", "")
+    if not api_key:
+        raise RuntimeError("LD_API_KEY must be configured for Learning Dashboard API calls")
+    return {LD_API_KEY_HEADER: api_key}
+
 
 def get_edition_dashboard(edition: CourseEdition, *, force: bool = False, raw: bool = False, requesting_user=None, professor_view: bool = False) -> Dict:
     """
@@ -204,6 +213,29 @@ def _ld_extract_person_name(metric_name: str) -> str:
     return metric_name
 
 
+def _normalize_ld_categories(data) -> List[Dict]:
+    """
+    /api/metrics/categories may return either a flat list of categories or a
+    dict grouping them by category name ({"Default": [{...}, ...], ...}).
+    The student metrics view accepts both shapes; flatten to a list here so the
+    instructor dashboard receives the same information.
+    """
+    if isinstance(data, list):
+        return [entry for entry in data if isinstance(entry, dict)]
+    if isinstance(data, dict):
+        flattened: List[Dict] = []
+        for group_name, value in data.items():
+            items = value if isinstance(value, list) else [value]
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                if not (entry.get("name") or entry.get("category") or entry.get("displayName")):
+                    entry = {**entry, "name": group_name}
+                flattened.append(entry)
+        return flattened
+    return []
+
+
 def _fetch_ld_payload(external_project_id: str) -> Tuple[Dict, str]:
     """
     Fetch current metrics from Learning Dashboard for the given project externalId.
@@ -215,9 +247,16 @@ def _fetch_ld_payload(external_project_id: str) -> Tuple[Dict, str]:
     computed_at = datetime.now(dt_timezone.utc).isoformat()
 
     try:
+        headers = _ld_request_headers()
+    except RuntimeError as exc:
+        logger.warning("LD metrics fetch failed for %s: %s", external_project_id, exc)
+        return {"metrics": [], "students": [], "metrics_categories": [], "is_new_project": True}, computed_at
+
+    try:
         resp = requests.get(
             f"{base_url}/api/metrics/current",
             params={"prj": external_project_id},
+            headers=headers,
             timeout=timeout,
         )
         resp.raise_for_status()
@@ -233,12 +272,13 @@ def _fetch_ld_payload(external_project_id: str) -> Tuple[Dict, str]:
         cat_resp = requests.get(
             f"{base_url}/api/metrics/categories",
             params={"prj": external_project_id},
+            headers=headers,
             timeout=timeout,
         )
         cat_resp.raise_for_status()
-        _cat_data = cat_resp.json()
-        metrics_categories = _cat_data if isinstance(_cat_data, list) else []
-    except Exception:
+        metrics_categories = _normalize_ld_categories(cat_resp.json())
+    except Exception as exc:
+        logger.warning("LD metric categories fetch failed for %s: %s", external_project_id, exc)
         metrics_categories = []
 
     # Fetch the metrics catalog to get categoryName per metric (same as the student metrics view).
@@ -248,6 +288,7 @@ def _fetch_ld_payload(external_project_id: str) -> Tuple[Dict, str]:
         catalog_resp = requests.get(
             f"{base_url}/api/metrics",
             params={"prj": external_project_id},
+            headers=headers,
             timeout=timeout,
         )
         catalog_resp.raise_for_status()
