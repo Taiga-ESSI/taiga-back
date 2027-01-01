@@ -10,7 +10,6 @@ import os.path
 import sys
 from datetime import timedelta
 
-
 def env_to_bool(name, default=False):
     value = os.environ.get(name)
     if value is None:
@@ -65,8 +64,7 @@ CACHES = {
 # NGROK URLs for external access:
 # - Webhooks: https://c8b4589b5ff4.ngrok-free.app -> http://localhost:5000
 # - Learning Dashboard: https://eaa864cb69ae.ngrok-free.app -> http://localhost:8888
-LD_TAIGA_BACKEND_URL = os.environ.get("LD_TAIGA_BACKEND_URL", "https://eaa864cb69ae.ngrok-free.app")
-LD_API_KEY = os.environ.get("LD_API_KEY", "")
+LD_TAIGA_BACKEND_URL = os.environ.get("LD_TAIGA_BACKEND_URL", "https://b9acb486ca55.ngrok-free.app")
 try:
     LD_TAIGA_TIMEOUT = int(os.environ.get("LD_TAIGA_TIMEOUT", "15"))
 except (TypeError, ValueError):
@@ -77,10 +75,22 @@ except (TypeError, ValueError):
 INSTANCE_TYPE = "SRC"
 
 METRICS_PROVIDER = os.environ.get("TAIGA_METRICS_PROVIDER", "internal").lower()
+METRICS_ALLOW_MOCK = env_to_bool("TAIGA_METRICS_ALLOW_MOCK", False)
+METRICS_FORCE_MOCK = env_to_bool("TAIGA_METRICS_FORCE_MOCK", False)
+METRICS_MOCK_DIR = os.environ.get("TAIGA_METRICS_MOCK_DIR")
 try:
     METRICS_INTERNAL_SNAPSHOT_TTL_MINUTES = int(os.environ.get("TAIGA_METRICS_SNAPSHOT_TTL", "60"))
 except (TypeError, ValueError):
     METRICS_INTERNAL_SNAPSHOT_TTL_MINUTES = 60
+
+LD_TAIGA_BACKEND_URL = os.environ.get(
+    "LD_TAIGA_BACKEND_URL", "https://gessi-dashboard.essi.upc.edu"
+).rstrip("/")
+LD_API_KEY = os.environ.get("LD_API_KEY", "")
+try:
+    LD_TAIGA_TIMEOUT = int(os.environ.get("LD_TAIGA_TIMEOUT", "15"))
+except (TypeError, ValueError):
+    LD_TAIGA_TIMEOUT = 15
 
 
 GOOGLE_AUTH_ALLOWED_DOMAINS = [domain.lower() for domain in env_to_list(
@@ -89,7 +99,7 @@ GOOGLE_AUTH_ALLOWED_DOMAINS = [domain.lower() for domain in env_to_list(
 )]
 GOOGLE_AUTH_CLIENT_IDS = env_to_list(
     "GOOGLE_AUTH_CLIENT_IDS",
-    ["286907234950-enq7c1j4085fbj662otfptqqo24hk93u.apps.googleusercontent.com"],
+    ["1037740687162-ulst439rk7bjm7qhf69sujsg1t9bjsdt.apps.googleusercontent.com"],
 )
 GOOGLE_AUTH_AUTO_CREATE_USERS = env_to_bool("GOOGLE_AUTH_AUTO_CREATE", default=True)
 _google_auth_enabled_flag = env_to_bool("GOOGLE_AUTH_ENABLED", default=bool(GOOGLE_AUTH_CLIENT_IDS))
@@ -404,6 +414,7 @@ INSTALLED_APPS = [
     "taiga.projects.contact",
     "taiga.projects.settings",
     "taiga.projects.metrics",
+    "taiga.academics",
     "taiga.searches",
     "taiga.timeline",
     "taiga.mdrender",
@@ -508,10 +519,13 @@ LOGGING = {
 
 AUTH_USER_MODEL = "users.User"
 
+# Browser sessions only. The SPA renews the access token on 401 and rotates
+# the refresh token while the user keeps coming back. A service in another
+# project must use an Application token (no expiry) instead of these JWTs.
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(hours=24),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=8),
-    'CANCEL_TOKEN_LIFETIME': timedelta(days=100),
+    'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=3),
+    'CANCEL_TOKEN_LIFETIME': timedelta(days=365),
 }
 
 FLUSH_REFRESHED_TOKENS_PERIODICITY = 3 * 24 * 3600 # seconds
@@ -588,6 +602,10 @@ CORS_ALLOWED_ORIGINS_WHITELIST = [
     # Ngrok URLs para acceso externo
     "https://c8b4589b5ff4.ngrok-free.app",  # Webhooks
     "https://eaa864cb69ae.ngrok-free.app",  # Learning Dashboard
+    "https://c172f829d900.ngrok-free.app",  # Learning Dashboard
+    "https://b9acb486ca55.ngrok-free.app",  # Learning Dashboard
+    "https://192448c929e5.ngrok-free.app",  # Learning Dashboard
+    "https://b9acb486ca55.ngrok-free.app",  # Learning Dashboard
 ]
 
 DEFAULT_PROJECT_TEMPLATE = "scrum"

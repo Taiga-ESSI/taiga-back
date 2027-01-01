@@ -27,6 +27,7 @@ from .filters import get_all_tags
 
 from .invitations import send_invitation
 from .invitations import find_invited_user
+from .invitations import accept_pending_invitations_for_user
 
 from .logo import get_logo_small_thumbnail_url
 from .logo import get_logo_big_thumbnail_url

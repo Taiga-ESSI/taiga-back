@@ -227,3 +227,167 @@ def test_login_rejects_unexpected_audience(monkeypatch, reload_google):
         google_module.login_with_google(request)
 
     assert "Invalid Google credential" in str(error_info.value.detail)
+
+
+@pytest.mark.django_db
+def test_login_auto_accepts_pending_invitations_for_new_user(monkeypatch, reload_google):
+    from taiga.projects.models import Membership
+    from taiga.projects.notifications.models import NotifyPolicy
+
+    google_module = reload_google()
+
+    project_a = f.ProjectFactory()
+    role_a = f.RoleFactory(project=project_a, name="Developer")
+    inv_a = f.InvitationFactory(
+        project=project_a,
+        role=role_a,
+        email="student.name@estudiantat.upc.edu",
+    )
+
+    project_b = f.ProjectFactory()
+    role_b = f.RoleFactory(project=project_b, name="Scrum Master")
+    inv_b = f.InvitationFactory(
+        project=project_b,
+        role=role_b,
+        email="Student.Name@Estudiantat.UPC.edu",
+    )
+
+    other_inv = f.InvitationFactory(
+        project=project_a,
+        role=role_a,
+        email="other.student@estudiantat.upc.edu",
+    )
+
+    def fake_verify(raw_token, request, audience):
+        return {
+            "aud": "test-client",
+            "iss": "accounts.google.com",
+            "email": "student.name@estudiantat.upc.edu",
+            "email_verified": True,
+            "name": "Student Name",
+        }
+
+    monkeypatch.setattr(google_module.id_token, "verify_oauth2_token", fake_verify)
+    monkeypatch.setattr(
+        google_module,
+        "make_auth_response_data",
+        lambda user: {"id": user.id, "auth_token": "dummy"},
+    )
+
+    request = DummyRequest({"credential": "token", "client_id": "test-client"})
+    google_module.login_with_google(request)
+
+    user = get_user_model().objects.get(email="student.name@estudiantat.upc.edu")
+
+    inv_a.refresh_from_db()
+    inv_b.refresh_from_db()
+    other_inv.refresh_from_db()
+
+    assert inv_a.user == user
+    assert inv_a.role == role_a
+    assert inv_b.user == user
+    assert inv_b.role == role_b
+    assert other_inv.user is None
+    assert Membership.objects.filter(user=user).count() == 2
+    assert NotifyPolicy.objects.filter(project=project_a, user=user).exists()
+    assert NotifyPolicy.objects.filter(project=project_b, user=user).exists()
+
+
+@pytest.mark.django_db
+def test_login_cleans_up_duplicate_pending_invitations(monkeypatch, reload_google):
+    from taiga.projects.models import Membership
+
+    google_module = reload_google()
+
+    project = f.ProjectFactory()
+    role = f.RoleFactory(project=project, name="Developer")
+    existing_user = f.UserFactory(email="dup@estudiantat.upc.edu", is_system=False)
+    existing_membership = f.MembershipFactory(project=project, role=role, user=existing_user)
+    stale_invitation = f.InvitationFactory(
+        project=project,
+        role=role,
+        email="DUP@estudiantat.upc.edu",
+    )
+
+    other_project = f.ProjectFactory()
+    other_role = f.RoleFactory(project=other_project, name="Developer")
+    dup_inv_1 = f.InvitationFactory(
+        project=other_project,
+        role=other_role,
+        email="dup@estudiantat.upc.edu",
+    )
+    dup_inv_2 = f.InvitationFactory(
+        project=other_project,
+        role=other_role,
+        email="Dup@estudiantat.upc.edu",
+    )
+
+    def fake_verify(raw_token, request, audience):
+        return {
+            "aud": "test-client",
+            "iss": "accounts.google.com",
+            "email": "dup@estudiantat.upc.edu",
+            "email_verified": True,
+            "name": "Dup Student",
+        }
+
+    monkeypatch.setattr(google_module.id_token, "verify_oauth2_token", fake_verify)
+    monkeypatch.setattr(
+        google_module,
+        "make_auth_response_data",
+        lambda user: {"id": user.id, "auth_token": "dummy"},
+    )
+
+    request = DummyRequest({"credential": "token", "client_id": "test-client"})
+    google_module.login_with_google(request)
+
+    assert Membership.objects.filter(pk=existing_membership.pk, user=existing_user).exists()
+    assert not Membership.objects.filter(pk=stale_invitation.pk).exists()
+    assert Membership.objects.filter(project=other_project, user=existing_user).count() == 1
+    assert Membership.objects.filter(project=other_project, user__isnull=True).count() == 0
+    assert Membership.objects.filter(pk=dup_inv_1.pk, user=existing_user).exists()
+    assert not Membership.objects.filter(pk=dup_inv_2.pk).exists()
+
+
+@pytest.mark.django_db
+def test_login_auto_accept_remains_compatible_with_invitation_token(monkeypatch, reload_google):
+    from taiga.projects.services.invitations import accept_invitation_by_existing_user
+
+    google_module = reload_google()
+
+    project = f.ProjectFactory()
+    role = f.RoleFactory(project=project, name="Developer")
+    invitation = f.InvitationFactory(
+        project=project,
+        role=role,
+        email="token.student@estudiantat.upc.edu",
+    )
+
+    def fake_verify(raw_token, request, audience):
+        return {
+            "aud": "test-client",
+            "iss": "accounts.google.com",
+            "email": "token.student@estudiantat.upc.edu",
+            "email_verified": True,
+            "name": "Token Student",
+        }
+
+    monkeypatch.setattr(google_module.id_token, "verify_oauth2_token", fake_verify)
+    monkeypatch.setattr(
+        google_module,
+        "make_auth_response_data",
+        lambda user: {"id": user.id, "auth_token": "dummy"},
+    )
+
+    request = DummyRequest({
+        "credential": "token",
+        "client_id": "test-client",
+        "invitation_token": invitation.token,
+    })
+    data = google_module.login_with_google(request)
+
+    # Mirrors AuthViewSet.create() calling accept_invitation_by_existing_user after login_func
+    user = accept_invitation_by_existing_user(invitation.token, data["id"])
+
+    invitation.refresh_from_db()
+    assert invitation.user == user
